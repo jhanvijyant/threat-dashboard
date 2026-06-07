@@ -33,7 +33,7 @@ sudo venv/bin/python app.py
 ```
 
 ## Screenshots
-![Dashboard](screenshots/dashboard.png)
+![Dashboard]("C:\Users\jhanv\Downloads\kali-linux-2024.4-virtualbox-amd64\kali-linux-2024.4-virtualbox-amd64\dashboard.png")
 
 ## Author
 Jhanvi Jyant — VIT Bhopal Cybersecurity & Digital Forensics
