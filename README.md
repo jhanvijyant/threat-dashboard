@@ -24,7 +24,7 @@ Python · Flask · Scapy · scikit-learn · React · Recharts
 
 ## Setup
 ```bash
-git clone https://github.com/YOURUSERNAME/threat-dashboard
+git clone https://github.com/jhanvijyant/threat-dashboard
 cd threat-dashboard
 python3 -m venv venv
 source venv/bin/activate
