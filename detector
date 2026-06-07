@@ -1,0 +1,91 @@
+from scapy.all import sniff, IP, TCP, UDP, DNS
+from sklearn.ensemble import IsolationForest
+import pandas as pd, json, time
+from collections import defaultdict
+from datetime import datetime
+
+# ── Rule-based detection ──────────────────────────
+class ThreatDetector:
+    def __init__(self):
+        self.syn_counts   = defaultdict(int)
+        self.port_counts  = defaultdict(set)
+        self.alerts       = []
+        self.features     = []
+
+        # MITRE ATT&CK mapping
+        self.mitre_map = {
+            "port_scan":   ("T1046", "Network Service Discovery"),
+            "syn_flood":   ("T1498", "Network DoS"),
+            "dns_tunnel":  ("T1071.004", "DNS Application Protocol"),
+            "suspicious":  ("T1059", "Command & Scripting"),
+        }
+
+    def analyze_packet(self, pkt):
+        if not pkt.haslayer(IP): return
+        src = pkt[IP].src
+        ts  = datetime.now().isoformat()
+        feat = {
+            "timestamp": ts, "src": src,
+            "dst": pkt[IP].dst, "proto": pkt[IP].proto,
+            "size": len(pkt), "alert": None
+        }
+
+        # Port scan detection
+        if pkt.haslayer(TCP):
+            dport = pkt[TCP].dport
+            self.port_counts[src].add(dport)
+            if len(self.port_counts[src]) > 15:
+                feat["alert"] = self.make_alert("port_scan", src, ts)
+
+            # SYN flood
+            if pkt[TCP].flags == 0x02:
+                self.syn_counts[src] += 1
+                if self.syn_counts[src] > 50:
+                    feat["alert"] = self.make_alert("syn_flood", src, ts)
+
+        # DNS tunneling (long subdomain = encoded data)
+        if pkt.haslayer(DNS) and pkt[DNS].qr == 0:
+            qname = str(pkt[DNS].qd.qname)
+            if len(qname) > 60:
+                feat["alert"] = self.make_alert("dns_tunnel", src, ts)
+
+        self.features.append(feat)
+        if feat["alert"]:
+            self.alerts.append(feat["alert"])
+
+        # ML anomaly detection every 100 packets
+        if len(self.features) % 100 == 0:
+            self.run_ml()
+
+    def make_alert(self, atype, src, ts):
+        tid, tname = self.mitre_map[atype]
+        return {
+            "id": f"ALT-{int(time.time())}",
+            "type": atype, "src": src,
+            "timestamp": ts, "severity": self.severity(atype),
+            "mitre_id": tid, "mitre_name": tname,
+            "description": f"{atype.replace('_',' ').title()} detected from {src}"
+        }
+
+    def severity(self, atype):
+        return {"syn_flood":"CRITICAL","port_scan":"HIGH",
+                "dns_tunnel":"MEDIUM","suspicious":"LOW"}.get(atype,"INFO")
+
+    def run_ml(self):
+        if len(self.features) < 50: return
+        df = pd.DataFrame(self.features[-200:])
+        X  = df[["proto","size"]].fillna(0)
+        iso = IsolationForest(contamination=0.05, random_state=42)
+        preds = iso.fit_predict(X)
+        for i, pred in enumerate(preds):
+            if pred == -1 and not self.features[-200+i]["alert"]:
+                self.alerts.append(self.make_alert(
+                    "suspicious", self.features[-200+i]["src"],
+                    self.features[-200+i]["timestamp"]))
+
+    def start_sniffing(self, iface="eth0"):
+        print(f"[*] Sniffing on {iface}...")
+        sniff(iface=iface, prn=self.analyze_packet,
+              store=False, count=0)
+
+detector = ThreatDetector()
